@@ -6,3 +6,6 @@ coverage.out
 /web/node_modules/
 /web/dist/
 /web/.vite/
+
+# make build で作られる実行ファイル
+/very-big-medal-pusher-data-server
