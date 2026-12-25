@@ -14,6 +14,12 @@ import (
 )
 
 // SaveData holds parsed v2 save data *and* DB metadata.
+//
+// セーブ1つ分を表す。上半分の項目は `db:"列の名前"` というタグで v2_save_data の列と結び付き、
+// sqlx が SELECT の結果をそのまま詰めてくれる。
+// 下半分（`db:"-"`）は辞書や配列で、1つの列には入らないので子テーブルに分けて残す。
+//
+// 名前に v2 とあるが、v4 の入口でも同じ型を使っている。
 type SaveData struct {
 	ID                          int64     `db:"id"`
 	UserId                      string    `db:"user_id"`
@@ -111,12 +117,21 @@ type SaveData struct {
 
 // ParseSaveData decodes URL-encoded JSON into a minimal SaveData for insert.
 // It does *not* fill ID/CreatedAt/UpdatedAt — those come from the DB.
+//
+// 届いた data（Base64URL、または昔の形の URL エンコードした JSON）を SaveData に読む。
+// ワールドから届く JSON は型がゆれる（整数が小数で届く、大きな数が文字列で届く）ので、
+// いったん「ゆるい型」の入れ物 m で受けてから、きちんとした型の SaveData に詰め直す。
 func ParseSaveData(raw string) (*SaveData, error) {
 	decoded, err := decodeSavePayload(raw)
 	if err != nil {
 		return nil, err
 	}
 
+	// m は JSON を受けるためだけの入れ物。型の使い分け:
+	//  - *int / *int64 / *float64 … ポインタにして「キーがなかった」(nil) を 0 として扱えるようにする
+	//  - *float64               … 整数だが小数の形で届くことがある値。あとで int に直す
+	//  - json.RawMessage        … 数でも文字列でも届く値。あとで parseInt64Message が両方を読む
+	//  - []interface{}          … 中身の型がそろっていないかもしれない配列
 	var m struct {
 		Legacy                      *int             `json:"legacy"`
 		Version                     *int             `json:"version"`
@@ -315,6 +330,8 @@ func ParseSaveData(raw string) (*SaveData, error) {
 	return sd, nil
 }
 
+// decodeSavePayload は、届いた data を JSON の文字列に戻す。
+// Base64 として読めればそれを、だめなら昔の形（URL エンコード）として読む。
 func decodeSavePayload(raw string) (string, error) {
 	if decoded, ok := tryDecodeBase64(raw); ok {
 		return decoded, nil
@@ -322,6 +339,8 @@ func decodeSavePayload(raw string) (string, error) {
 	return url.QueryUnescape(raw)
 }
 
+// tryDecodeBase64 は、Base64 の4つの書き方を順に試す。
+// 戻せただけでは採用せず、戻した結果が JSON らしい（{ か [ で始まる）ときだけ採用する。
 func tryDecodeBase64(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -352,6 +371,9 @@ func looksLikeJSON(s string) bool {
 }
 
 // ToModel converts a domain.SaveData into the OpenAPI model SaveDataV2.
+//
+// DB から読んだ SaveData を、返すための型（openapi.yaml から自動で作られた SaveDataV2）に詰め直す。
+// credit など大きくなる数は、ここで文字列にして返す。
 func (sd *SaveData) ToModel() *models.SaveDataV2 {
 	// メモリ効率を改善するため、一時変数を使用してポインタを作成
 	var (
@@ -523,6 +545,7 @@ func (sd *SaveData) ToModel() *models.SaveDataV2 {
 	return m
 }
 
+// safeInt などの safe〜 は、nil（JSON にキーがなかった）を 0 や空として読む。
 func safeInt(p *int) int {
 	if p == nil {
 		return 0
@@ -551,6 +574,8 @@ func safeFloat64(p *float64) float64 {
 	return *p
 }
 
+// parseIntArray は、JSON の配列を []int にする。
+// encoding/json は数を float64 として読むので、ここで int に直す。数でない要素は 0 にする。
 func parseIntArray(arr []interface{}) []int {
 	if arr == nil {
 		return []int{}
@@ -587,6 +612,13 @@ func parseInt64Array(arr []interface{}) []int64 {
 	return result
 }
 
+// parseInt64Message は、数でも文字列でも届く値を int64 として読む。
+//
+//	123  "123"  123.0  "1.5e3"  → どれも読める
+//	null  ""  読めないもの      → 0
+//
+// 大きな数は、送る側で文字列にされて届くことがある
+// （ClientJsonKeyDefines.cs に「JSON: String、ゲーム内: Long」とある項目）。
 func parseInt64Message(raw json.RawMessage) int64 {
 	if len(raw) == 0 {
 		return 0

@@ -7,6 +7,10 @@ import (
 	"github.com/pikachu0310/very-big-medal-pusher-data-server/openapi/models"
 )
 
+// ここから下のコメントアウトは、v3 が動いていた頃の実装の跡。いまは動かない。
+// 同じ流れの、いま動いている実装は handler_v4.go にある。
+// 実際に動く v3 の入口（410 を返すだけ）は、このファイルの末尾にある。
+
 // func (h *Handler) GetV3Data(ctx echo.Context, params models.GetV3DataParams) error {
 // 	fmt.Printf("[V3-DEBUG] GetV3Data START - user_id=%s, data_len=%d\n", params.UserId, len(params.Data))
 
@@ -129,7 +133,7 @@ import (
 // 	return ctx.JSON(http.StatusOK, rates)
 // }
 
-// GetV3Data は v3 エンドポイントでセーブデータを保存する
+// GetV3Data は v3 の保存の入口。いまは何もせず 410 Gone を返す。
 func (h *Handler) GetV3Data(ctx echo.Context, params models.GetV3DataParams) error {
 	// v3エンドポイントはもう使われなくなりました
 	return ctx.JSON(http.StatusGone, map[string]string{
@@ -138,7 +142,7 @@ func (h *Handler) GetV3Data(ctx echo.Context, params models.GetV3DataParams) err
 	})
 }
 
-// GetV4UsersUserIdData は v4 エンドポイントでユーザーの最新セーブデータを取得する
+// GetV3UsersUserIdData は v3 の読み出しの入口。いまは何もせず 410 Gone を返す。
 func (h *Handler) GetV3UsersUserIdData(
 	ctx echo.Context,
 	userId string,
@@ -151,7 +155,7 @@ func (h *Handler) GetV3UsersUserIdData(
 	})
 }
 
-// GetV4Statistics は v4 エンドポイントで最適化された統計データを返す
+// GetV3Statistics は v3 の統計の入口。いまは何もせず 410 Gone を返す。
 func (h *Handler) GetV3Statistics(ctx echo.Context) error {
 	// v3エンドポイントはもう使われなくなりました
 	return ctx.JSON(http.StatusGone, map[string]string{
@@ -160,7 +164,7 @@ func (h *Handler) GetV3Statistics(ctx echo.Context) error {
 	})
 }
 
-// GetV4AchievementsRates は v4 エンドポイントで実績取得率を返す
+// GetV3AchievementsRates は v3 の実績取得率の入口。いまは何もせず 410 Gone を返す。
 func (h *Handler) GetV3AchievementsRates(ctx echo.Context) error {
 	// v3エンドポイントはもう使われなくなりました
 	return ctx.JSON(http.StatusGone, map[string]string{

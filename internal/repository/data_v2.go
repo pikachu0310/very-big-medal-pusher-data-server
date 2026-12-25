@@ -8,6 +8,8 @@ import (
 	"github.com/pikachu0310/very-big-medal-pusher-data-server/openapi/models"
 )
 
+// ExistsSameSave は、同じユーザーの同じ playtime のセーブがすでにあるかを調べる。
+// 値は ? で渡す（プレースホルダ）。SQL の文に値を直接つなげないので、SQL インジェクションにならない。
 func (r *Repository) ExistsSameSave(ctx context.Context, userID string, playtime int64) (bool, error) {
 	const q = `SELECT EXISTS(SELECT 1 FROM v2_save_data WHERE user_id=? AND playtime=?)`
 	var exists int
@@ -16,6 +18,9 @@ func (r *Repository) ExistsSameSave(ctx context.Context, userID string, playtime
 }
 
 // InsertSave persists a SaveData and its child tables
+//
+// これは昔の保存の実装で、いまの handler からは呼ばれていない。
+// いま使われているのは data_v3.go の InsertSaveV4。
 func (r *Repository) InsertSave(ctx context.Context, sd *domain.SaveData) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -182,6 +187,14 @@ INSERT INTO v2_save_data (
 }
 
 // GetLatestSave retrieves the latest SaveData for a user
+//
+// 保存のときに分けて残したものを、ここで1つのセーブに集め直す。
+//  1. v2_save_data から、そのユーザーの一番新しい1行を取る
+//  2. その行の id（save_id）で、子テーブルから辞書と配列を集める
+//  3. 実績だけは save_id ではなく user_id で、v3_user_latest_save_data_achievements から取る
+//     （実績は「新しく取った分」しか毎回のセーブに残していないため）
+//
+// 1行もなければ sql.ErrNoRows が返る。
 func (r *Repository) GetLatestSave(ctx context.Context, userID string) (*domain.SaveData, error) {
 
 	var sd domain.SaveData

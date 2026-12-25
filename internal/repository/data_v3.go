@@ -10,11 +10,25 @@ import (
 )
 
 // InsertSaveV4 persists a SaveData and its child tables, and updates v3_user_latest_save_data
+//
+// セーブ1つを残す。書く先は3種類ある。
+//  1. v2_save_data            … 本体。上書きせず、毎回1行ずつ積む（履歴になる）
+//  2. v2_save_data_* の子テーブル … 辞書と配列。本体の id（save_id）にひも付ける
+//  3. v3_user_latest_save_data … ユーザーごとに1行だけの「最新の値」。ランキングはここだけを読む
+//
+// すべてを1つのトランザクションの中で行う。途中で失敗すると、それまでに書いた分も
+// なかったことになる（下の defer の Rollback）ので、「本体はあるのに子テーブルがない」
+// といった半端な状態が残らない。
+//
+// なお、v2_save_data への INSERT では DB 側のトリガー（migration 18）も動き、
+// v3_user_latest_save_data を書き換える。そのあとで、この関数の最後の INSERT が同じ行を書き直す。
 func (r *Repository) InsertSaveV4(ctx context.Context, sd *domain.SaveData) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	// 最後まで行って Commit が済んだあとの Rollback は何もしない。
+	// 途中で return したときだけ、ここで取り消される。
 	defer func() {
 		_ = tx.Rollback()
 	}()
@@ -73,12 +87,14 @@ INSERT INTO v2_save_data (
 	if err != nil {
 		return err
 	}
+	// いま足した行の id。子テーブルは、この id で本体とつながる。
 	saveID, err := res.LastInsertId()
 	if err != nil {
 		return err
 	}
 
 	// 関連テーブルに挿入
+	// 辞書 {"キー": 数} は、1組を1行にして残す。
 	// medal_get
 	for id, cnt := range sd.DCMedalGet {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO v2_save_data_medal_get(save_id, medal_id, count) VALUES(?,?,?)`, saveID, id, cnt); err != nil {
@@ -189,6 +205,8 @@ INSERT INTO v2_save_data (
 	}
 
 	// v3_user_latest_save_data に挿入/更新
+	// user_id が主キーなので、はじめてのユーザーなら行を足し、
+	// すでに行があれば ON DUPLICATE KEY UPDATE で書き換える（upsert）。
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO v3_user_latest_save_data (
     user_id, version, credit_all, playtime, save_id, achievements_count,
@@ -227,6 +245,9 @@ ON DUPLICATE KEY UPDATE
 }
 
 // GetStatisticsV4 returns the latest statistics for V4 using v3_user_latest_save_data (ランキング上限 1000).
+//
+// 項目ごとに「上から1000人」を取る、同じ形の SQL が並ぶ。
+// どれも1ユーザー1行の v3_user_latest_save_data だけを読み、hide_record が 0 のユーザーだけを出す。
 func (r *Repository) GetStatisticsV4(ctx context.Context) (*models.StatisticsV4, error) {
 	stats := &models.StatisticsV4{}
 
@@ -456,6 +477,11 @@ WHERE hide_record = 0
 }
 
 // insertNewAchievements は新しいアチーブメントのみを挿入する最適化版
+//
+// セーブには「これまでに取った実績ぜんぶ」が毎回入っている。
+// それを毎回ぜんぶ残すと行が増え続けるので、そのユーザーがまだ持っていなかった分だけを足す。
+//   - v2_save_data_achievements             … 「どのセーブで新しく取ったか」の記録になる
+//   - v3_user_latest_save_data_achievements … ユーザーが持っている実績の一覧になる
 func (r *Repository) insertNewAchievements(ctx context.Context, tx *sqlx.Tx, userID string, saveID int64, newAchievements []string) error {
 	if len(newAchievements) == 0 {
 		return nil

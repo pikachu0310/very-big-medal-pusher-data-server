@@ -12,6 +12,12 @@ import (
 	"github.com/pikachu0310/very-big-medal-pusher-data-server/openapi/models"
 )
 
+// このファイルは Handler（入口の処理をまとめた型）と、統計のキャッシュを組み立てる。
+//
+// 統計やランキングは多くの行を数えるので、要求のたびに DB に聞くと重い。
+// そこで結果をメモリに覚えておき（キャッシュ）、決めた時間が過ぎるまでは同じ答えを返す。
+// キャッシュには github.com/motoki317/sc を使っている。
+
 // キャッシュ用エントリ数・TTL は必要に応じて調整
 const rankingsCacheTTL = time.Minute
 
@@ -30,6 +36,8 @@ const medalTimeseriesCacheTTL = time.Hour
 // セーブアクティビティキャッシュTTL
 const saveActivityCacheTTL = 10 * time.Minute
 
+// Handler は、すべての入口の処理を持つ。
+// openapi.yaml から自動で作られた ServerInterface を満たすよう、入口ごとにメソッドを持つ。
 type Handler struct {
 	repo                  Repository
 	rankingCache          *sc.Cache[string, []models.GameData]
@@ -41,6 +49,10 @@ type Handler struct {
 	saveActivityCache     *sc.Cache[string, *models.SaveActivityResponse]
 }
 
+// Repository は、Handler が DB にしてほしいことの一覧。
+//
+// 型そのもの（*repository.Repository）ではなく interface で受け取るので、
+// テストでは DB なしの偽物（handler_v4_test.go の stubRepo）に差し替えられる。
 type Repository interface {
 	GetRankings(ctx context.Context, sortBy string, limit int) ([]models.GameData, error)
 	GetTotalMedals(ctx context.Context) (int, error)
@@ -57,6 +69,12 @@ type Repository interface {
 	GetAchievementUnlockHistory(ctx context.Context, userID string, limit int) ([]models.AchievementUnlockEntry, int, error)
 }
 
+// New は Handler を作り、キャッシュを用意する。
+//
+// sc.New(値を取りに行く関数, freshFor, ttl) の形で、
+// キャッシュにないとき・古くなったときだけ「値を取りに行く関数」が呼ばれる。
+// 以下のキャッシュのうち、いま動いている入口（v4）が使うのは
+// statisticsCacheV4 / achievementRatesCache / medalTimeseriesCache / saveActivityCache の4つ。
 func New(repo Repository) *Handler {
 	h := &Handler{repo: repo}
 
@@ -97,8 +115,8 @@ func New(repo Repository) *Handler {
 				// key は使わないので無視
 				return v3Repo.GetStatisticsV3(ctx)
 			},
-			statisticsCacheV3TTL, // freshFor: 5分
-			statisticsCacheV3TTL, // ttl:      5分
+			statisticsCacheV3TTL, // freshFor: 30分
+			statisticsCacheV3TTL, // ttl:      30分
 			// 単一キーなのでバックエンドはデフォルトの map で十分
 		)
 		if err != nil {

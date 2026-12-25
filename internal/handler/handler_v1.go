@@ -7,6 +7,11 @@ import (
 	"github.com/pikachu0310/very-big-medal-pusher-data-server/openapi/models"
 )
 
+// このファイルは v1（いちばん古い入口）。/ping 以外は、何もせず 410 Gone を返す。
+// 入口そのものを消さずに残してあるので、古いワールドから届いた要求には
+// 「もう使えない」とはっきり答えられる。
+
+// GetPing は、サーバーが生きているかを確かめるための入口。
 func (h *Handler) GetPing(ctx echo.Context) error {
 	return ctx.String(http.StatusOK, "pong")
 }
