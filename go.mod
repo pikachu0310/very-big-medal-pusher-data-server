@@ -1,8 +1,6 @@
 module github.com/pikachu0310/very-big-medal-pusher-data-server // replace with your own module name
 
-go 1.24.0
-
-toolchain go1.24.2
+go 1.26.0
 
 require (
 	github.com/deepmap/oapi-codegen/v2 v2.1.0
@@ -12,7 +10,7 @@ require (
 	github.com/labstack/echo/v4 v4.15.1
 	github.com/labstack/gommon v0.5.0
 	github.com/motoki317/sc v1.8.2
-	github.com/oapi-codegen/runtime v1.8.0
+	github.com/oapi-codegen/runtime v1.10.1
 	github.com/pressly/goose/v3 v3.26.0
 )
 
